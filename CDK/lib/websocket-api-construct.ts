@@ -1,5 +1,6 @@
 import {Construct} from 'constructs';
 import * as lambda from 'aws-cdk-lib/aws-lambda';
+import * as destinations from 'aws-cdk-lib/aws-lambda-destinations';
 import * as apigatewayv2 from 'aws-cdk-lib/aws-apigatewayv2';
 import {aws_iam, Stack} from "aws-cdk-lib";
 import * as logs from 'aws-cdk-lib/aws-logs';
@@ -55,9 +56,22 @@ export class WebsocketApiConstruct extends Construct {
             timeout: ASK_WORKER_TIMEOUT,
         });
 
+        // Runs when the worker fails every attempt, including when it hits its timeout, which the worker cannot
+        // report itself because Lambda has stopped it. Tells the client so the UI does not wait forever for [DONE].
+        const askFailureFn = new lambda.Function(this, 'AskFailureNotifier', {
+            runtime: NODE_RUN_TIME,
+            handler: 'index.handler',
+            code: lambda.Code.fromAsset('../Backend/dist/failure'),
+            timeout: WEBSOCKET_LAMBDA_TIMEOUT,
+        });
+
         // Asynchronous invokes are retried twice by default. A retry would stream the reply to the client again,
         // so turn retries off and let the worker report its own errors to the client.
-        this.askWorkerFn.configureAsyncInvoke({retryAttempts: 0});
+        // Anything the worker cannot report (a timeout, for example) goes to the on-failure destination.
+        this.askWorkerFn.configureAsyncInvoke({
+            retryAttempts: 0,
+            onFailure: new destinations.LambdaDestination(askFailureFn),
+        });
 
         // The default handler only routes requests and hands 'ask' to the worker, so it returns well inside 29 seconds
         this.lambdaHandlerFn = new lambda.Function(this, 'WebSocketDefaultHandler', {
@@ -168,9 +182,10 @@ export class WebsocketApiConstruct extends Construct {
             },
         });
 
-        // Grant both Lambdas permission to manage WebSocket connections:
-        // the worker streams the reply, the default handler reports it if the worker could not be started
-        for (const fn of [this.lambdaHandlerFn, this.askWorkerFn]) {
+        // Grant the Lambdas that talk to the client permission to manage WebSocket connections:
+        // the worker streams the reply, the default handler reports it if the worker could not be started,
+        // and the failure notifier reports it if the worker failed (a timeout, for example)
+        for (const fn of [this.lambdaHandlerFn, this.askWorkerFn, askFailureFn]) {
             fn.role?.addToPrincipalPolicy(new aws_iam.PolicyStatement({
                 effect: aws_iam.Effect.ALLOW,
                 actions: ['execute-api:ManageConnections'],
