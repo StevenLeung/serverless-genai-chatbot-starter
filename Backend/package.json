@@ -3,6 +3,7 @@
     "@aws-sdk/client-apigatewaymanagementapi": "^3.975.0",
     "@aws-sdk/client-bedrock-runtime": "^3.932.0",
     "@aws-sdk/client-dynamodb": "^3.972.0",
+    "@aws-sdk/client-lambda": "^3.1172.0",
     "helmet": "^8.2.0",
     "jsonwebtoken": "^9.0.3",
     "jwks-rsa": "^3.2.0",

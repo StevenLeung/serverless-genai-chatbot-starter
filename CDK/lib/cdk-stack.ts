@@ -103,9 +103,10 @@ export class CdkStack extends cdk.Stack {
 
         // All things related to WebSocket API encapsulated into its own Construct to keep things clean
         const wsApi = new WebsocketApiConstruct(this, 'MyWebSocketApi', {userPoolProviderUrl: userPool.userPoolProviderUrl});
-        wsApi.lambdaHandlerFn.addEnvironment('CONVERSATION_HISTORY_TABLE', conversationHistoryTable.tableName);
-        // Grant the Lambda function read/write permissions to the DynamoDB table
-        conversationHistoryTable.grantReadWriteData(wsApi.lambdaHandlerFn);
+        // The worker Lambda reads and writes the conversation history, the default handler no longer touches it
+        wsApi.askWorkerFn.addEnvironment('CONVERSATION_HISTORY_TABLE', conversationHistoryTable.tableName);
+        // Grant the worker Lambda read/write permissions to the DynamoDB table
+        conversationHistoryTable.grantReadWriteData(wsApi.askWorkerFn);
 
         ////////////
         // EXPORTS

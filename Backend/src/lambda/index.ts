@@ -1,4 +1,4 @@
-import {askHandler} from "./askHandler";
+import {startAskWorker} from "./startAskWorker";
 
 //Must use exports.handler for AWS Lambda
 exports.handler = async (event: any): Promise<any> => {
@@ -22,12 +22,13 @@ exports.handler = async (event: any): Promise<any> => {
                 console.log(`${routeKey}: ${connectionId}`);
                 return {statusCode: 200, body: 'OK'};
             case 'ask':
-                // this is where the main logic happens
-                // sends user prompt to Bedrock and streams response back to client
+                // hand the main logic to the worker Lambda and return straight away
+                // API Gateway only waits 29 seconds for this response, the worker streams the reply back
+                // to the client over the WebSocket and can run for as long as its own timeout allows
                 // maybe could do extra functionality like retrieving from API, knowledge base, perform task with Model context protocol, etc.
                 console.log('ask route invoked by connection:', connectionId);
-                await askHandler(event);
-                console.log('ask route completed for connection:', connectionId);
+                await startAskWorker(event);
+                console.log('ask route handed to worker for connection:', connectionId);
                 return {statusCode: 200, body: 'Message sent'};
             default:
                 console.log('Invalid route:', routeKey);
