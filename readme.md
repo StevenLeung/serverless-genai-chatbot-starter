@@ -1,4 +1,4 @@
-# SampleGenAiChatbot Solution
+# serverless-genai-chatbot-starter
 
 This repository contains a full-stack Generative AI Chatbot solution using AWS CDK, a TypeScript/Node.js backend, and a React/TypeScript frontend. The solution demonstrates secure, scalable, and modern cloud-native architecture for real-time chat with LLM integration (e.g., Amazon Bedrock Claude).
 
