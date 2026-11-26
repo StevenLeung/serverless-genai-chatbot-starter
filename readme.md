@@ -136,6 +136,7 @@ It has two jobs:
 - On a deployable push, uploads the synthesized CDK output (`cdk.out`) for the deploy job to reuse.
 
 **`deploy`** runs only on a push to `master`, after `build` passes, and is the only job that touches AWS.
+- **Dependency installs first, without scripts**: The CDK and frontend dependencies are installed before AWS credentials are configured, with `npm ci --ignore-scripts`, so no dependency install script ever runs with the credentials in its environment. This closes the install-script route only: the CDK CLI and the frontend build still run with the credentials (see the notes in [`ci-role/README.md`](ci-role/README.md)).
 - **Infrastructure as Code**: Deploys the CDK stack from the `cdk.out` the build job produced, so the backend is not rebuilt and the app is not synthesized twice. What is deployed is exactly what was built and tested.
 - **Frontend Deployment**: Retrieves configuration from AWS SSM, builds the frontend, and syncs the build to the S3 bucket provisioned by CDK. The frontend is built again here, not reused from the build job, because its config (Cognito IDs and the WebSocket URL) only exists once the stack is deployed.
 - **CloudFront Invalidation**: Automatically invalidates the CloudFront cache to ensure users get the latest frontend assets.

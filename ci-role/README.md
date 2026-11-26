@@ -56,6 +56,13 @@ Pull requests, other branches, forks, and a deleted and re-created repository wi
   `master` therefore deploys with broad access to the account. Protect `master` (branch ruleset, required review,
   limited write access). To narrow it, bootstrap with your own policy:
   `cdk bootstrap --cloudformation-execution-policies <policy arn>`.
+- **Install order protects the credentials from install scripts, not from run-time code.** The deploy job installs
+  dependencies before it configures the AWS credentials, and uses `npm ci --ignore-scripts`, so no install script runs
+  with the credentials in its environment. (In our lockfiles only `esbuild`'s postinstall and the macOS-only `fsevents`
+  have one; the frontend output is byte-identical without them.) The CDK CLI and the frontend build still execute
+  third-party code while the credentials are present, so a compromised dependency could still use them. That is why the
+  roles above should stay as narrow as practical. If a future dependency genuinely needs an install script, run it in the
+  credential-free `build` job, not in `deploy`.
 - CloudFront distribution IDs are generated, so `cloudfront:CreateInvalidation` is scoped to
   distributions in the account rather than a single one.
 - The role's permissions were checked with the IAM policy simulator: the CDK deploy, file-publishing and lookup
