@@ -1,0 +1,95 @@
+# .github/workflows/ci.yml
+name: CI/CD
+
+on:
+  push:
+    branches:
+      - master
+  pull_request:
+    branches:
+      - '**'
+  workflow_dispatch:
+
+env:
+  STACK_NAME: ${{vars.STACK_NAME}}
+  REGION: ap-southeast-2
+
+jobs:
+  build:
+    name: Build and Deploy
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      # General Project Setup
+      - name: Use Node.js 22.x
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22.x
+
+      - name: Install TypeScript
+        run: npm install -g typescript
+
+      # Set up Backend
+      - name: Install Backend dependencies
+        working-directory: Backend
+        run: npm ci
+
+      - name: Build Backend
+        working-directory: Backend
+        run: npm run build
+
+      # Set up AWS CDK and deploy infrastructure
+      - name: Configure AWS credentials
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
+          aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+          aws-region: ${{ env.REGION }}
+
+      - name: Install AWS CDK
+        run: |
+          npm install -g aws-cdk
+          cdk --version
+
+      - name: Install CDK clean dependencies
+        run: npm ci
+        working-directory: ./CDK
+
+      - name: Synthesize CDK
+        run: cdk synth --all
+        working-directory: ./CDK
+
+      - name: Deploy CDK
+        run: cdk deploy --all --require-approval never
+        working-directory: ./CDK
+
+      # Set up Frontend
+      - name: Install Frontend Dependencies
+        run: npm ci
+        working-directory: ./Frontend
+
+      - name: Get SSM Parameter for Frontend Config
+        run: |
+          paramameter_name=$(aws cloudformation describe-stacks --stack-name ${{ env.STACK_NAME }} --query "Stacks[0].Outputs[?ExportName=='FrontEndConfigParamName'].OutputValue" --output text)
+          param_value=$(aws ssm get-parameter --name $paramameter_name --with-decryption --query "Parameter.Value" --output text)
+          echo "const awsExports = $param_value; export default awsExports;" > ./Frontend/src/awsExports.ts
+
+      - name: Build Frontend
+        run: npm run build
+        working-directory: ./Frontend
+
+      - name: Get S3 Bucket Name and Copy Frontend to S3
+        run: |
+          bucket_name=$(aws cloudformation describe-stacks --stack-name ${{ env.STACK_NAME }} --query "Stacks[0].Outputs[?ExportName=='WebsiteBucketName'].OutputValue" --output text)
+          aws s3 sync ./Frontend/dist s3://$bucket_name/ --delete
+
+        # Important to invalidate (refresh) the CloudFront cache after every deployment.
+        # First retrieve the CloudFront distribution ID from the CloudFormation stack
+        # then creates an invalidation for all paths (/*) to ensure users get the latest content.
+      - name: Invalidate CloudFront Cache
+        run: |
+          distribution_id=$(aws cloudformation describe-stacks --stack-name ${{ env.STACK_NAME }} --query "Stacks[0].Outputs[?ExportName=='WebsiteDistributionId'].OutputValue" --output text)
+          aws cloudfront create-invalidation --distribution-id $distribution_id --paths "/*"
