@@ -1,7 +1,8 @@
 # .github/workflows/ci.yml
 #
 # build:  runs on pull requests and pushes. Has NO AWS credentials, so it is safe to run on
-#         untrusted code (including pull requests from forks).
+#         untrusted code (including pull requests from forks). On a deployable push it also
+#         uploads the synthesized CDK output so deploy does not have to rebuild it.
 # deploy: runs only on a push to master, after build passes. It is the only job that
 #         touches AWS. See ci-role/README.md for the one-off OIDC role setup.
 name: CI/CD
@@ -36,10 +37,17 @@ jobs:
         with:
           persist-credentials: false
 
+      # Caches the npm download cache, keyed on all three lockfiles. The Frontend install was the
+      # slowest step by far (about a minute) because of its large dependency tree.
       - name: Use Node.js 22.x
         uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 22.x
+          cache: npm
+          cache-dependency-path: |
+            Backend/package-lock.json
+            CDK/package-lock.json
+            Frontend/package-lock.json
 
       - name: Install Backend dependencies
         working-directory: Backend
@@ -54,6 +62,7 @@ jobs:
         run: npm ci
 
       # CDK is pinned as a devDependency, so this uses the locked version rather than latest.
+      # The output (cdk.out) is self-contained: templates plus the bundled Lambda assets.
       - name: Synthesize CDK
         working-directory: CDK
         run: npx --no-install cdk synth --all
@@ -69,6 +78,17 @@ jobs:
         run: |
           cp src/awsExports.sample.ts src/awsExports.ts
           npm run build
+
+      # Only when a deploy will actually follow, so PRs and unconfigured repos upload nothing.
+      - name: Upload synthesized CDK output
+        if: github.event_name == 'push' && github.ref == 'refs/heads/master' && vars.AWS_DEPLOY_ROLE_ARN != ''
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: cdk-out
+          path: CDK/cdk.out
+          retention-days: 1
+          if-no-files-found: error
+          include-hidden-files: true
 
   deploy:
     name: Deploy
@@ -96,6 +116,18 @@ jobs:
         uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 22.x
+          cache: npm
+          cache-dependency-path: |
+            CDK/package-lock.json
+            Frontend/package-lock.json
+
+      # The exact output the build job synthesized and tested, so we deploy what we built:
+      # no second backend build and no second synth.
+      - name: Download synthesized CDK output
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: cdk-out
+          path: CDK/cdk.out
 
       # Short-lived credentials via OIDC. The role is created once from ci-role/oidc-role.yml and
       # can only be assumed by this repository's master branch (see ci-role/README.md).
@@ -105,26 +137,22 @@ jobs:
           role-to-assume: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
           aws-region: ${{ env.REGION }}
 
-      - name: Install Backend dependencies
-        working-directory: Backend
-        run: npm ci
-
-      - name: Build Backend
-        working-directory: Backend
-        run: npm run build
-
+      # Only needed for the locked CDK CLI. The app itself is not rebuilt: we deploy the cloud
+      # assembly from cdk.out.
       - name: Install CDK dependencies
         working-directory: CDK
         run: npm ci
 
       - name: Deploy CDK
         working-directory: CDK
-        run: npx --no-install cdk deploy --all --require-approval never
+        run: npx --no-install cdk deploy --app cdk.out --all --require-approval never
 
       - name: Install Frontend dependencies
         working-directory: Frontend
         run: npm ci
 
+      # The frontend must be rebuilt here, not reused from the build job: its config (Cognito IDs
+      # and the WebSocket URL) only exists once the stack has been deployed.
       - name: Get SSM Parameter for Frontend Config
         run: |
           parameter_name=$(aws cloudformation describe-stacks --stack-name "$STACK_NAME" --query "Stacks[0].Outputs[?ExportName=='FrontEndConfigParamName'].OutputValue" --output text)
