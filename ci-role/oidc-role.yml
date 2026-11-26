@@ -7,9 +7,20 @@ Parameters:
   GitHubOwner:
     Type: String
     Description: GitHub user or organisation that owns the repository
+  GitHubOwnerId:
+    Type: String
+    AllowedPattern: '^[0-9]+$'
+    Description: >-
+      Numeric ID of the GitHub user or organisation. GitHub puts the owner and repository IDs in the
+      OIDC subject claim for newer repositories, so the trust policy must match them.
+      Find it with: gh api repos/<owner>/<repo> --jq .owner.id
   GitHubRepo:
     Type: String
     Description: Repository name
+  GitHubRepoId:
+    Type: String
+    AllowedPattern: '^[0-9]+$'
+    Description: 'Numeric ID of the repository. Find it with: gh api repos/<owner>/<repo> --jq .id'
   GitHubBranch:
     Type: String
     Default: master
@@ -67,8 +78,10 @@ Resources:
             Condition:
               StringEquals:
                 'token.actions.githubusercontent.com:aud': sts.amazonaws.com
-                # Exact match on repo AND branch. A branch, PR or fork cannot assume this role.
-                'token.actions.githubusercontent.com:sub': !Sub 'repo:${GitHubOwner}/${GitHubRepo}:ref:refs/heads/${GitHubBranch}'
+                # Exact match on owner ID, repo ID AND branch. A branch, PR or fork cannot assume this role.
+                # The IDs make the subject immutable: a deleted and re-created repo with the same name
+                # gets a different ID and cannot impersonate this one.
+                'token.actions.githubusercontent.com:sub': !Sub 'repo:${GitHubOwner}@${GitHubOwnerId}/${GitHubRepo}@${GitHubRepoId}:ref:refs/heads/${GitHubBranch}'
       Policies:
         - PolicyName: deploy
           PolicyDocument:
