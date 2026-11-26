@@ -125,7 +125,9 @@ For production use, consider modifying the CDK stack to retain resources as need
 
 ## CI/CD & GitHub Actions
 
-This project includes a GitHub Actions workflow for automated CI/CD, located at `.github/workflows/ci.yml`. It has two jobs:
+This project includes a GitHub Actions workflow for automated CI/CD, located at `.github/workflows/ci.yml`. Changes that only touch documentation (`*.md`, `LICENSE`, `.gitignore`, `ci-role/`, `.github/dependabot.yml`) do not start the workflow, so they use no Actions minutes. A change that mixes docs with code still runs it. If you later require this workflow's checks for merging, remove the path filters, because a skipped workflow never reports a status and docs-only PRs would wait forever.
+
+It has two jobs:
 
 **`build`** runs on every push and pull request. It has no AWS credentials, so it is safe for untrusted code such as fork pull requests.
 - Installs dependencies and builds the backend.

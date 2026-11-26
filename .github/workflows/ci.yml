@@ -7,13 +7,32 @@
 #         touches AWS. See ci-role/README.md for the one-off OIDC role setup.
 name: CI/CD
 
+# Documentation-only changes do not need a build or deploy, so they do not start a run. The
+# workflow is skipped only when EVERY changed file matches these patterns; a change that mixes
+# docs with code still runs. Keep the two lists below identical.
+#
+# Note: if you later make a status check from this workflow required for merging, a skipped
+# workflow never reports it and docs-only PRs would wait forever. In that case remove these
+# filters and skip work at job level instead.
 on:
   push:
     branches:
       - master
+    paths-ignore:
+      - '**/*.md'
+      - 'LICENSE'
+      - '.gitignore'
+      - '.github/dependabot.yml'
+      - 'ci-role/**'
   pull_request:
     branches:
       - '**'
+    paths-ignore:
+      - '**/*.md'
+      - 'LICENSE'
+      - '.gitignore'
+      - '.github/dependabot.yml'
+      - 'ci-role/**'
 
 # Least privilege by default; jobs widen this only where needed.
 permissions:
