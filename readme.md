@@ -125,16 +125,25 @@ For production use, consider modifying the CDK stack to retain resources as need
 
 ## CI/CD & GitHub Actions
 
-This project includes a GitHub Actions workflow for automated CI/CD, located at `.github/workflows/ci.yml`. The workflow runs on every push to `master` and pull requests, and automates the following:
+This project includes a GitHub Actions workflow for automated CI/CD, located at `.github/workflows/ci.yml`. It has two jobs:
 
-- **Build Backend**: Installs dependencies and builds the backend.
-- **Build Frontend**: Installs dependencies and builds the frontend.
-- **Infrastructure as Code**: Installs AWS CDK, synthesizes, and deploys the stack.
+**`build`** runs on every push and pull request. It has no AWS credentials, so it is safe for untrusted code such as fork pull requests.
+- Installs dependencies and builds the backend.
+- Synthesizes the CDK stack.
+- Builds the frontend against the sample config.
+
+**`deploy`** runs only on a push to `master`, after `build` passes, and is the only job that touches AWS.
+- **Infrastructure as Code**: Deploys the CDK stack.
 - **Frontend Deployment**: Retrieves configuration from AWS SSM, builds the frontend, and syncs the build to the S3 bucket provisioned by CDK.
 - **CloudFront Invalidation**: Automatically invalidates the CloudFront cache to ensure users get the latest frontend assets.
 
-### Secrets Required
-- `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY` from your AWS account must be set in your GitHub repository secrets for deployment.
+### AWS access (OIDC)
+Deployment authenticates with short-lived GitHub OIDC credentials, so no AWS access keys need to be stored.
+See [`ci-role/README.md`](ci-role/README.md) to create the deploy role once, then set these repository variables (Settings, Secrets and variables, Actions):
+- `AWS_DEPLOY_ROLE_ARN`: the role created by `ci-role/oidc-role.yml`.
+- `STACK_NAME`: the name of the CDK stack.
+
+Until `AWS_DEPLOY_ROLE_ARN` is set, the workflow falls back to the legacy `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY` repository secrets. That fallback is temporary and is intended to be removed once OIDC is working.
 
 ---
 
