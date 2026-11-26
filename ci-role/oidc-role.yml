@@ -125,5 +125,5 @@ Resources:
 
 Outputs:
   DeployRoleArn:
-    Description: Set this as the AWS_DEPLOY_ROLE_ARN repository variable in GitHub
+    Description: For reference only. The workflow builds this ARN itself from the AWS_ACCOUNT_ID secret and STACK_NAME, so there is nothing to copy into GitHub
     Value: !GetAtt DeployRole.Arn
