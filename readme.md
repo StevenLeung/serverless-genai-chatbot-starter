@@ -146,10 +146,11 @@ It has two jobs:
 Deployment authenticates with short-lived GitHub OIDC credentials, so no AWS access keys need to be stored.
 The deploy role trusts only this repository's `master` branch, matched by the repository's numeric owner and repo IDs, so pull requests, forks and a re-created repository of the same name cannot assume it.
 See [`ci-role/README.md`](ci-role/README.md) to create the deploy role once (it also covers troubleshooting and a caveat about the broad power of the CDK execution role), then set these repository variables (Settings, Secrets and variables, Actions):
-- `AWS_DEPLOY_ROLE_ARN`: the role created by `ci-role/oidc-role.yml`.
-- `STACK_NAME`: the name of the CDK stack.
+- Variable `DEPLOY_ENABLED`: set to `true` to switch deploys on.
+- Variable `STACK_NAME`: the name of the CDK stack. The deploy role is expected to be named `<STACK_NAME>-github-deploy`, which is what `ci-role/oidc-role.yml` creates.
+- Secret `AWS_ACCOUNT_ID`: the 12-digit account ID. It is a secret, not a variable, so GitHub masks it everywhere in the Actions logs, which are public on a public repository. The workflow builds the role ARN from it.
 
-The `deploy` job only runs when `AWS_DEPLOY_ROLE_ARN` is set, so forks and unconfigured repositories get a skipped deploy, not a failed one. No AWS access keys are stored or supported.
+The `deploy` job only runs when `DEPLOY_ENABLED` is `true`, so forks and unconfigured repositories get a skipped deploy, not a failed one. No AWS access keys are stored or supported.
 
 ---
 
