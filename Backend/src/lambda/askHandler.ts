@@ -16,7 +16,7 @@ export const createModelInput = (modelId: string | undefined, history: any[], ma
         accept: "application/json",
         body: JSON.stringify({
             anthropic_version: "bedrock-2023-05-31",
-            system: "You are a helpful assistant in a national IT consultancy. \n" +
+            system: "You are a helpful assistant. \n" +
                 "- Always provide succinct and concise, accurate, complete, and safe answers. \n" +
                 "- Use a friendly, professional tone with Markdown formatting. \n" +
                 "- Cite authoritative sources for factual claims. \n" +
