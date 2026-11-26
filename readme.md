@@ -167,4 +167,4 @@ For questions or support, please open an issue in this repository.
 - [My Blog](https://stevenwleung.com)
 
 ## License
-MIT
+MIT, see [LICENSE](LICENSE).
