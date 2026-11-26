@@ -1,2 +1,5 @@
 /.idea/
 /*.iml
+
+# Claude Code local settings, worktrees and prompts
+.claude/
