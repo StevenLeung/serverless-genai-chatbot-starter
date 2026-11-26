@@ -22,5 +22,6 @@
   "dependencies": {
     "aws-cdk-lib": "^2.236.0",
     "constructs": "^10.0.0"
-  }
+  },
+  "license": "MIT"
 }
