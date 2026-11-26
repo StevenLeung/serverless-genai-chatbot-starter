@@ -139,6 +139,7 @@ It has two jobs:
 - **Infrastructure as Code**: Deploys the CDK stack from the `cdk.out` the build job produced, so the backend is not rebuilt and the app is not synthesized twice. What is deployed is exactly what was built and tested.
 - **Frontend Deployment**: Retrieves configuration from AWS SSM, builds the frontend, and syncs the build to the S3 bucket provisioned by CDK. The frontend is built again here, not reused from the build job, because its config (Cognito IDs and the WebSocket URL) only exists once the stack is deployed.
 - **CloudFront Invalidation**: Automatically invalidates the CloudFront cache to ensure users get the latest frontend assets.
+- **Job summary**: On success, writes the live frontend URL (plus stack, region and commit) to the run's summary page, so you can open the site straight from the Actions run.
 
 ### AWS access (OIDC)
 Deployment authenticates with short-lived GitHub OIDC credentials, so no AWS access keys need to be stored.
