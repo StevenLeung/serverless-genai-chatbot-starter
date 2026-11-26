@@ -194,6 +194,25 @@ jobs:
           name: cdk-out
           path: CDK/cdk.out
 
+      # Install dependencies BEFORE the credentials step, and without install scripts. The credentials
+      # are exported to every later step, so anything an install script runs would see them. Here
+      # they do not exist yet, and --ignore-scripts stops install scripts running at all (in our
+      # lockfiles only esbuild's postinstall and the macOS-only fsevents have one).
+      #
+      # This removes the install-script route only. The CDK CLI and the frontend build still run
+      # with the credentials, so a compromised dependency could still use them at run time. Keep
+      # the deploy role and the CDK execution role as narrow as practical (see ci-role/README.md).
+      #
+      # The CDK dependencies are only needed for the locked CDK CLI. The app itself is not rebuilt:
+      # we deploy the cloud assembly from cdk.out.
+      - name: Install CDK dependencies
+        working-directory: CDK
+        run: npm ci --ignore-scripts
+
+      - name: Install Frontend dependencies
+        working-directory: Frontend
+        run: npm ci --ignore-scripts
+
       # Short-lived credentials via OIDC. The role is created once from ci-role/oidc-role.yml and
       # can only be assumed by this repository's master branch (see ci-role/README.md).
       - name: Configure AWS credentials (OIDC)
@@ -202,19 +221,9 @@ jobs:
           role-to-assume: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
           aws-region: ${{ env.REGION }}
 
-      # Only needed for the locked CDK CLI. The app itself is not rebuilt: we deploy the cloud
-      # assembly from cdk.out.
-      - name: Install CDK dependencies
-        working-directory: CDK
-        run: npm ci
-
       - name: Deploy CDK
         working-directory: CDK
         run: npx --no-install cdk deploy --app cdk.out --all --require-approval never
-
-      - name: Install Frontend dependencies
-        working-directory: Frontend
-        run: npm ci
 
       # The frontend must be rebuilt here, not reused from the build job: its config (Cognito IDs
       # and the WebSocket URL) only exists once the stack has been deployed.
