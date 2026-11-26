@@ -129,7 +129,7 @@ const Chat = ({signOut}: { signOut?: () => void }) => {
         try {
             ws.current.send(JSON.stringify({action: 'ask', data: userMessage}));
         } catch (e: unknown) {
-            console.error('WebSocket send error');
+            console.error('WebSocket send error', e);
             setLoading(false);
         }
     };
