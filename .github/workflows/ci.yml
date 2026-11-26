@@ -1,4 +1,10 @@
 # .github/workflows/ci.yml
+#
+# build:  runs on pull requests and pushes. Has NO AWS credentials, so it is safe to run on
+#         untrusted code (including pull requests from forks). On a deployable push it also
+#         uploads the synthesized CDK output so deploy does not have to rebuild it.
+# deploy: runs only on a push to master, after build passes. It is the only job that
+#         touches AWS. See ci-role/README.md for the one-off OIDC role setup.
 name: CI/CD
 
 on:
@@ -8,31 +14,41 @@ on:
   pull_request:
     branches:
       - '**'
-  workflow_dispatch:
+
+# Least privilege by default; jobs widen this only where needed.
+permissions:
+  contents: read
 
 env:
-  STACK_NAME: ${{vars.STACK_NAME}}
   REGION: ap-southeast-2
+  # vars.* is not available to workflows triggered from forks, so fall back to a placeholder
+  # name. It is only used for synth on the build job, nothing is deployed with it.
+  STACK_NAME: ${{ vars.STACK_NAME || 'SampleGenAiChatbotStack' }}
 
 jobs:
   build:
-    name: Build and Deploy
+    name: Build and Synth
     runs-on: ubuntu-latest
+    timeout-minutes: 20
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
 
-      # General Project Setup
+      # Caches the npm download cache, keyed on all three lockfiles. The Frontend install was the
+      # slowest step by far (about a minute) because of its large dependency tree.
       - name: Use Node.js 22.x
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 22.x
+          cache: npm
+          cache-dependency-path: |
+            Backend/package-lock.json
+            CDK/package-lock.json
+            Frontend/package-lock.json
 
-      - name: Install TypeScript
-        run: npm install -g typescript
-
-      # Set up Backend
       - name: Install Backend dependencies
         working-directory: Backend
         run: npm ci
@@ -41,55 +57,120 @@ jobs:
         working-directory: Backend
         run: npm run build
 
-      # Set up AWS CDK and deploy infrastructure
-      - name: Configure AWS credentials
-        uses: aws-actions/configure-aws-credentials@v4
+      - name: Install CDK dependencies
+        working-directory: CDK
+        run: npm ci
+
+      # CDK is pinned as a devDependency, so this uses the locked version rather than latest.
+      # The output (cdk.out) is self-contained: templates plus the bundled Lambda assets.
+      - name: Synthesize CDK
+        working-directory: CDK
+        run: npx --no-install cdk synth --all
+
+      - name: Install Frontend dependencies
+        working-directory: Frontend
+        run: npm ci
+
+      # The real config is only available after deploy (from SSM). The sample is enough to
+      # type-check and build the frontend here.
+      - name: Build Frontend (sample config)
+        working-directory: Frontend
+        run: |
+          cp src/awsExports.sample.ts src/awsExports.ts
+          npm run build
+
+      # Only when a deploy will actually follow, so PRs and unconfigured repos upload nothing.
+      - name: Upload synthesized CDK output
+        if: github.event_name == 'push' && github.ref == 'refs/heads/master' && vars.AWS_DEPLOY_ROLE_ARN != ''
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
-          aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
-          aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+          name: cdk-out
+          path: CDK/cdk.out
+          retention-days: 1
+          if-no-files-found: error
+          include-hidden-files: true
+
+  deploy:
+    name: Deploy
+    needs: build
+    # Only ever from master, never for pull requests, and only once OIDC is configured.
+    # Forks and unconfigured repos get a skipped deploy rather than a failed one.
+    if: github.event_name == 'push' && github.ref == 'refs/heads/master' && vars.AWS_DEPLOY_ROLE_ARN != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      id-token: write # required to request the OIDC token
+    # Never run two deploys at once, and never cancel one halfway through.
+    concurrency:
+      group: deploy
+      cancel-in-progress: false
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+
+      - name: Use Node.js 22.x
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 22.x
+          cache: npm
+          cache-dependency-path: |
+            CDK/package-lock.json
+            Frontend/package-lock.json
+
+      # The exact output the build job synthesized and tested, so we deploy what we built:
+      # no second backend build and no second synth.
+      - name: Download synthesized CDK output
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: cdk-out
+          path: CDK/cdk.out
+
+      # Short-lived credentials via OIDC. The role is created once from ci-role/oidc-role.yml and
+      # can only be assumed by this repository's master branch (see ci-role/README.md).
+      - name: Configure AWS credentials (OIDC)
+        uses: aws-actions/configure-aws-credentials@7474bc4690e29a8392af63c5b98e7449536d5c3a # v4.3.1
+        with:
+          role-to-assume: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
           aws-region: ${{ env.REGION }}
 
-      - name: Install AWS CDK
-        run: |
-          npm install -g aws-cdk
-          cdk --version
-
-      - name: Install CDK clean dependencies
+      # Only needed for the locked CDK CLI. The app itself is not rebuilt: we deploy the cloud
+      # assembly from cdk.out.
+      - name: Install CDK dependencies
+        working-directory: CDK
         run: npm ci
-        working-directory: ./CDK
-
-      - name: Synthesize CDK
-        run: cdk synth --all
-        working-directory: ./CDK
 
       - name: Deploy CDK
-        run: cdk deploy --all --require-approval never
-        working-directory: ./CDK
+        working-directory: CDK
+        run: npx --no-install cdk deploy --app cdk.out --all --require-approval never
 
-      # Set up Frontend
-      - name: Install Frontend Dependencies
+      - name: Install Frontend dependencies
+        working-directory: Frontend
         run: npm ci
-        working-directory: ./Frontend
 
+      # The frontend must be rebuilt here, not reused from the build job: its config (Cognito IDs
+      # and the WebSocket URL) only exists once the stack has been deployed.
       - name: Get SSM Parameter for Frontend Config
         run: |
-          paramameter_name=$(aws cloudformation describe-stacks --stack-name ${{ env.STACK_NAME }} --query "Stacks[0].Outputs[?ExportName=='FrontEndConfigParamName'].OutputValue" --output text)
-          param_value=$(aws ssm get-parameter --name $paramameter_name --with-decryption --query "Parameter.Value" --output text)
+          parameter_name=$(aws cloudformation describe-stacks --stack-name "$STACK_NAME" --query "Stacks[0].Outputs[?ExportName=='FrontEndConfigParamName'].OutputValue" --output text)
+          param_value=$(aws ssm get-parameter --name "$parameter_name" --query "Parameter.Value" --output text)
           echo "const awsExports = $param_value; export default awsExports;" > ./Frontend/src/awsExports.ts
 
       - name: Build Frontend
+        working-directory: Frontend
         run: npm run build
-        working-directory: ./Frontend
 
       - name: Get S3 Bucket Name and Copy Frontend to S3
         run: |
-          bucket_name=$(aws cloudformation describe-stacks --stack-name ${{ env.STACK_NAME }} --query "Stacks[0].Outputs[?ExportName=='WebsiteBucketName'].OutputValue" --output text)
-          aws s3 sync ./Frontend/dist s3://$bucket_name/ --delete
+          bucket_name=$(aws cloudformation describe-stacks --stack-name "$STACK_NAME" --query "Stacks[0].Outputs[?ExportName=='WebsiteBucketName'].OutputValue" --output text)
+          aws s3 sync ./Frontend/dist "s3://$bucket_name/" --delete
 
-        # Important to invalidate (refresh) the CloudFront cache after every deployment.
-        # First retrieve the CloudFront distribution ID from the CloudFormation stack
-        # then creates an invalidation for all paths (/*) to ensure users get the latest content.
+      # Important to invalidate (refresh) the CloudFront cache after every deployment so users
+      # get the latest content. Retrieve the distribution ID from the stack, then invalidate /*.
       - name: Invalidate CloudFront Cache
         run: |
-          distribution_id=$(aws cloudformation describe-stacks --stack-name ${{ env.STACK_NAME }} --query "Stacks[0].Outputs[?ExportName=='WebsiteDistributionId'].OutputValue" --output text)
-          aws cloudfront create-invalidation --distribution-id $distribution_id --paths "/*"
+          distribution_id=$(aws cloudformation describe-stacks --stack-name "$STACK_NAME" --query "Stacks[0].Outputs[?ExportName=='WebsiteDistributionId'].OutputValue" --output text)
+          aws cloudfront create-invalidation --distribution-id "$distribution_id" --paths "/*"
