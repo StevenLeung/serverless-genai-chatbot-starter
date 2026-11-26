@@ -170,3 +170,5 @@ For questions or support, please open an issue in this repository.
 
 ## License
 MIT, see [LICENSE](LICENSE).
+
+<!-- temporary test of docs-only detection, do not merge -->
