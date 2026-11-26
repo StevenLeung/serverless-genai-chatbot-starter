@@ -7,6 +7,12 @@
 #         touches AWS. See ci-role/README.md for the one-off OIDC role setup.
 name: CI/CD
 
+# Documentation-only changes do not need a build or deploy. Rather than filtering at the trigger
+# (a workflow that never starts never reports a status, so it would block a required check), a
+# small 'changes' job inspects the changed files and the build and deploy jobs are skipped when
+# only documentation changed. A skipped job reports as passed, so branch rulesets that require
+# these checks keep working. The workflow always runs; a docs-only run is just the few-second
+# 'changes' job.
 on:
   push:
     branches:
@@ -26,8 +32,67 @@ env:
   STACK_NAME: ${{ vars.STACK_NAME || 'SampleGenAiChatbotStack' }}
 
 jobs:
+  changes:
+    name: Detect code changes
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      code: ${{ steps.filter.outputs.code }}
+    steps:
+      # Lists the changed files through the GitHub API (no checkout, no third-party action) and
+      # sets code=true if any file is NOT documentation. When in doubt it runs everything: if the
+      # list cannot be fetched, is empty, or is truncated, code=true.
+      - name: Decide whether any non-documentation file changed
+        id: filter
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT: ${{ github.event_name }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          BEFORE: ${{ github.event.before }}
+          AFTER: ${{ github.sha }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -uo pipefail
+
+          # Documentation-only paths. Keep in sync with the readme.
+          is_doc() {
+            case "$1" in
+              *.md|LICENSE|.gitignore|.github/dependabot.yml|ci-role/*) return 0 ;;
+              *) return 1 ;;
+            esac
+          }
+
+          if [ "$EVENT" = "pull_request" ]; then
+            files=$(gh api --paginate "repos/$REPO/pulls/$PR_NUMBER/files" --jq '.[].filename') || files=""
+            limit=3000
+          else
+            files=$(gh api "repos/$REPO/compare/$BEFORE...$AFTER" --jq '.files[].filename') || files=""
+            limit=300
+          fi
+
+          code=true
+          count=$(printf '%s\n' "$files" | grep -c . || true)
+          if [ "$count" -eq 0 ]; then
+            echo "Could not list changed files, running everything."
+          elif [ "$count" -ge "$limit" ]; then
+            echo "File list may be truncated ($count files), running everything."
+          else
+            code=false
+            while IFS= read -r f; do
+              [ -z "$f" ] && continue
+              if ! is_doc "$f"; then code=true; echo "Code change: $f"; break; fi
+            done <<< "$files"
+            [ "$code" = false ] && echo "Only documentation changed ($count files), skipping build and deploy."
+          fi
+          echo "code=$code" >> "$GITHUB_OUTPUT"
+
   build:
     name: Build and Synth
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 20
 
