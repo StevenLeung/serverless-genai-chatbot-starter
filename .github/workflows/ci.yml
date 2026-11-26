@@ -73,8 +73,9 @@ jobs:
   deploy:
     name: Deploy
     needs: build
-    # Only ever from master, and never for pull requests.
-    if: github.event_name == 'push' && github.ref == 'refs/heads/master'
+    # Only ever from master, never for pull requests, and only once OIDC is configured.
+    # Forks and unconfigured repos get a skipped deploy rather than a failed one.
+    if: github.event_name == 'push' && github.ref == 'refs/heads/master' && vars.AWS_DEPLOY_ROLE_ARN != ''
     runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:
@@ -96,23 +97,12 @@ jobs:
         with:
           node-version: 22.x
 
-      # Preferred: short-lived credentials via OIDC. Enabled by setting the repository
-      # variable AWS_DEPLOY_ROLE_ARN (see ci-role/README.md).
+      # Short-lived credentials via OIDC. The role is created once from ci-role/oidc-role.yml and
+      # can only be assumed by this repository's master branch (see ci-role/README.md).
       - name: Configure AWS credentials (OIDC)
-        if: ${{ vars.AWS_DEPLOY_ROLE_ARN != '' }}
         uses: aws-actions/configure-aws-credentials@7474bc4690e29a8392af63c5b98e7449536d5c3a # v4.3.1
         with:
           role-to-assume: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
-          aws-region: ${{ env.REGION }}
-
-      # TEMPORARY fallback while the OIDC role is being set up. Delete this step, and the
-      # AWS_ACCESS_KEY_ID / AWS_SECRET_ACCESS_KEY secrets, once the OIDC step works.
-      - name: Configure AWS credentials (legacy access keys)
-        if: ${{ vars.AWS_DEPLOY_ROLE_ARN == '' }}
-        uses: aws-actions/configure-aws-credentials@7474bc4690e29a8392af63c5b98e7449536d5c3a # v4.3.1
-        with:
-          aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
-          aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
           aws-region: ${{ env.REGION }}
 
       - name: Install Backend dependencies

@@ -27,9 +27,8 @@ the configured branch (default `master`) of this repository. Pull requests, othe
 
 3. Copy the `DeployRoleArn` stack output into a GitHub **repository variable** named `AWS_DEPLOY_ROLE_ARN`
    (Settings, Secrets and variables, Actions, Variables). It is not a secret.
-4. Merge to `master`. The deploy job will use OIDC when `AWS_DEPLOY_ROLE_ARN` is set.
-5. Once a deploy has succeeded via OIDC, delete the "legacy access keys" step from `ci.yml`
-   and delete the `AWS_ACCESS_KEY_ID` / `AWS_SECRET_ACCESS_KEY` secrets (and deactivate that IAM key).
+4. Merge to `master`. The deploy job only runs when `AWS_DEPLOY_ROLE_ARN` is set, so until step 3 is done
+   the job is skipped (not failed). No AWS access keys are used or needed.
 
 ## Notes
 

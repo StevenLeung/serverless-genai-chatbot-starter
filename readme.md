@@ -143,7 +143,7 @@ See [`ci-role/README.md`](ci-role/README.md) to create the deploy role once, the
 - `AWS_DEPLOY_ROLE_ARN`: the role created by `ci-role/oidc-role.yml`.
 - `STACK_NAME`: the name of the CDK stack.
 
-Until `AWS_DEPLOY_ROLE_ARN` is set, the workflow falls back to the legacy `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY` repository secrets. That fallback is temporary and is intended to be removed once OIDC is working.
+The `deploy` job only runs when `AWS_DEPLOY_ROLE_ARN` is set, so forks and unconfigured repositories get a skipped deploy, not a failed one. No AWS access keys are stored or supported.
 
 ---
 
