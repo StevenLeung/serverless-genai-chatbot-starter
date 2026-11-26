@@ -128,18 +128,20 @@ For production use, consider modifying the CDK stack to retain resources as need
 This project includes a GitHub Actions workflow for automated CI/CD, located at `.github/workflows/ci.yml`. It has two jobs:
 
 **`build`** runs on every push and pull request. It has no AWS credentials, so it is safe for untrusted code such as fork pull requests.
-- Installs dependencies and builds the backend.
+- Installs dependencies (npm downloads are cached, keyed on the three lockfiles) and builds the backend.
 - Synthesizes the CDK stack.
 - Builds the frontend against the sample config.
+- On a deployable push, uploads the synthesized CDK output (`cdk.out`) for the deploy job to reuse.
 
 **`deploy`** runs only on a push to `master`, after `build` passes, and is the only job that touches AWS.
-- **Infrastructure as Code**: Deploys the CDK stack.
-- **Frontend Deployment**: Retrieves configuration from AWS SSM, builds the frontend, and syncs the build to the S3 bucket provisioned by CDK.
+- **Infrastructure as Code**: Deploys the CDK stack from the `cdk.out` the build job produced, so the backend is not rebuilt and the app is not synthesized twice. What is deployed is exactly what was built and tested.
+- **Frontend Deployment**: Retrieves configuration from AWS SSM, builds the frontend, and syncs the build to the S3 bucket provisioned by CDK. The frontend is built again here, not reused from the build job, because its config (Cognito IDs and the WebSocket URL) only exists once the stack is deployed.
 - **CloudFront Invalidation**: Automatically invalidates the CloudFront cache to ensure users get the latest frontend assets.
 
 ### AWS access (OIDC)
 Deployment authenticates with short-lived GitHub OIDC credentials, so no AWS access keys need to be stored.
-See [`ci-role/README.md`](ci-role/README.md) to create the deploy role once, then set these repository variables (Settings, Secrets and variables, Actions):
+The deploy role trusts only this repository's `master` branch, matched by the repository's numeric owner and repo IDs, so pull requests, forks and a re-created repository of the same name cannot assume it.
+See [`ci-role/README.md`](ci-role/README.md) to create the deploy role once (it also covers troubleshooting and a caveat about the broad power of the CDK execution role), then set these repository variables (Settings, Secrets and variables, Actions):
 - `AWS_DEPLOY_ROLE_ARN`: the role created by `ci-role/oidc-role.yml`.
 - `STACK_NAME`: the name of the CDK stack.
 
@@ -158,6 +160,7 @@ The `deploy` job only runs when `AWS_DEPLOY_ROLE_ARN` is set, so forks and uncon
   - Backend could utilise other bedrock features like guardrails, knowledge bases, APIs etc.
 - CI/CD
   - Add staging to CDK and GitHub Actions for testing before production deployment.
+  - Load the frontend's Cognito and WebSocket config at runtime (for example a `config.json` written to the bucket) instead of baking it in at build time. The frontend could then be built once and reused by the deploy job.
 ---
 
 ## How To Contact
