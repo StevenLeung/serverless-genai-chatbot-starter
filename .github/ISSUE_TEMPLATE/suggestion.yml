@@ -1,0 +1,22 @@
+name: Suggestion
+description: An idea or improvement for the sample
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Pull requests are closed to outside contributors, so suggestions go here. If an idea fits the aim of a small
+        reference implementation, the maintainer may make the change. You are also free to fork it under the MIT licence.
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Before you submit
+      options:
+        - label: I checked the readme's Possible Enhancements and known limitations.
+          required: true
+  - type: textarea
+    id: idea
+    attributes:
+      label: What would you like to see, and why?
+    validations:
+      required: true
