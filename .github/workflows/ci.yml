@@ -60,7 +60,7 @@ jobs:
           # Documentation-only paths. Keep in sync with the readme.
           is_doc() {
             case "$1" in
-              *.md|LICENSE|.gitignore|.github/dependabot.yml|ci-role/*) return 0 ;;
+              *.md|LICENSE|.gitignore|.github/dependabot.yml|.github/ISSUE_TEMPLATE/*|ci-role/*) return 0 ;;
               *) return 1 ;;
             esac
           }
