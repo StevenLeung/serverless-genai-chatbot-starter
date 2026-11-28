@@ -100,6 +100,7 @@ For production use, consider modifying the CDK stack to retain resources as need
 - All API access is authenticated via Cognito JWT.
 - WebSocket API is protected by a Lambda authorizer.
 - MFA is required for all users.
+- To report a vulnerability, see [`SECURITY.md`](SECURITY.md) (GitHub private vulnerability reporting).
 
 ---
 
