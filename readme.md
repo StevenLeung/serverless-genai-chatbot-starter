@@ -126,7 +126,7 @@ For production use, consider modifying the CDK stack to retain resources as need
 
 ## CI/CD & GitHub Actions
 
-This project includes a GitHub Actions workflow for automated CI/CD, located at `.github/workflows/ci.yml`. Changes that only touch documentation (`*.md`, `LICENSE`, `.gitignore`, `ci-role/`, `.github/dependabot.yml`) skip the build and deploy. A small `changes` job (a few seconds, no checkout) lists the changed files through the GitHub API and the other jobs are skipped when nothing but documentation changed. A change that mixes docs with code still runs everything, and if the file list can't be fetched it also runs everything. The workflow is deliberately not filtered at the trigger: a skipped job reports as passed, so you can require these checks in a branch ruleset without docs-only pull requests waiting forever. To change what counts as documentation, edit `is_doc()` in the `changes` job.
+This project includes a GitHub Actions workflow for automated CI/CD, located at `.github/workflows/ci.yml`. Changes that only touch documentation (`*.md`, `LICENSE`, `.gitignore`, `ci-role/`, `.github/dependabot.yml`, `.github/ISSUE_TEMPLATE/`) skip the build and deploy. A small `changes` job (a few seconds, no checkout) lists the changed files through the GitHub API and the other jobs are skipped when nothing but documentation changed. A change that mixes docs with code still runs everything, and if the file list can't be fetched it also runs everything. The workflow is deliberately not filtered at the trigger: a skipped job reports as passed, so you can require these checks in a branch ruleset without docs-only pull requests waiting forever. To change what counts as documentation, edit `is_doc()` in the `changes` job.
 
 It has two jobs:
 
@@ -170,7 +170,7 @@ The `deploy` job only runs when `DEPLOY_ENABLED` is `true`, so forks and unconfi
 ---
 
 ## How To Contact
-For questions or support, please open an issue in this repository.
+For questions or support, please open an issue in this repository. Pull requests are closed to outside contributors, see [`CONTRIBUTING.md`](CONTRIBUTING.md) and the [code of conduct](CODE_OF_CONDUCT.md). To report a security problem, use [`SECURITY.md`](SECURITY.md).
 
 - [My LinkedIn Profile](https://www.linkedin.com/in/stevenwleung/)
 - [My Blog](https://stevenwleung.com)

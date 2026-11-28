@@ -1,0 +1,39 @@
+name: Bug report
+description: Something in the sample does not work as documented
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for taking the time. This is a reference implementation maintained by one person, so replies are best effort.
+        Pull requests are closed to outside contributors, so please describe the problem here instead.
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Before you submit
+      options:
+        - label: This is not a security vulnerability. Those go through private reporting, see SECURITY.md.
+          required: true
+        - label: I removed secrets, tokens and AWS account IDs from everything I pasted below.
+          required: true
+        - label: I read the known limitations in the readme.
+          required: true
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened, and what did you expect?
+    validations:
+      required: true
+  - type: textarea
+    id: reproduce
+    attributes:
+      label: Steps to reproduce
+      description: Include the commit or tag you used, and whether you ran it locally or deployed it.
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Relevant output
+      description: Logs or error text, with secrets and account IDs removed.
+      render: text
