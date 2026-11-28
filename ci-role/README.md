@@ -41,10 +41,18 @@ Pull requests, other branches, forks, and a deleted and re-created repository wi
    If that prints `false`, the repository still sends the older `repo:<owner>/<repo>:ref:...` subject and the
    `sub` condition in `oidc-role.yml` needs to be changed to match.
 
-3. Copy the `DeployRoleArn` stack output into a GitHub **repository variable** named `AWS_DEPLOY_ROLE_ARN`
-   (Settings, Secrets and variables, Actions, Variables). It is not a secret.
-4. Merge to `master`. The deploy job only runs when `AWS_DEPLOY_ROLE_ARN` is set, so until step 3 is done
-   the job is skipped (not failed). No AWS access keys are used or needed.
+3. In GitHub (Settings, Secrets and variables, Actions), set:
+   - a **secret** `AWS_ACCOUNT_ID` with the 12-digit account ID, and
+   - **variables** `STACK_NAME` (the same value you gave the template) and `DEPLOY_ENABLED` set to `true`.
+
+   The workflow builds the role ARN as `arn:aws:iam::<AWS_ACCOUNT_ID>:role/<STACK_NAME>-github-deploy`, which is the
+   name this template gives the role. The account ID is a secret so that GitHub masks it everywhere in the job logs,
+   including the step header that echoes inputs and the stack ARNs the CDK prints. Logs are public on a public
+   repository, and a variable is never masked. You can set the secret without it appearing anywhere:
+   `printf '%s' "$(aws sts get-caller-identity --query Account --output text)" | gh secret set AWS_ACCOUNT_ID`.
+4. Merge to `master`. The deploy job only runs when `DEPLOY_ENABLED` is `true`, so until step 3 is done the job is
+   skipped (not failed). If it is enabled but the secret is missing, the "Check deploy settings" step fails with a
+   clear message. No AWS access keys are used or needed.
 
 ## Notes
 
@@ -91,4 +99,4 @@ region from the one the workflow targets.
 
 A fork needs its own role in its own account, with `GitHubOwner`/`GitHubOwnerId` and `GitHubRepo`/`GitHubRepoId` set
 to the fork (a fork has its own repository ID, so the original's role will never trust it), and its own
-`AWS_DEPLOY_ROLE_ARN` and `STACK_NAME` repository variables. Nothing here gives a fork access to the original account.
+`AWS_ACCOUNT_ID` secret and `STACK_NAME` and `DEPLOY_ENABLED` variables. Nothing here gives a fork access to the original account.
