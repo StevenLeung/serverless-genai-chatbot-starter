@@ -75,12 +75,14 @@ For production use, consider modifying the CDK stack to retain resources as need
 ### CDK (Infrastructure)
 - **Cognito User Pool**: Secure authentication (MFA required).
 - **API Gateway WebSocket**: Real-time chat API, Lambda integration.
-- **Lambda Functions**: Handles WebSocket events, LLM calls, and authorization.
+- **Lambda Functions**: A WebSocket handler routes events, a worker Lambda makes the LLM call and streams the reply, and an authorizer checks JWTs.
 - **DynamoDB**: Stores chat history.
 - **S3 + CloudFront**: Hosts the frontend SPA securely.
 
 ### Backend
-- **src/lambda/**: Lambda handler for WebSocket events (`ask`, `$connect`, `$disconnect`).
+- **src/lambda/**: Lambda handler for WebSocket events (`ask`, `$connect`, `$disconnect`). The `ask` route starts the worker and returns straight away.
+- **src/worker/**: Worker Lambda, invoked asynchronously. Calls Bedrock and streams the reply to the client over the WebSocket. It is not behind API Gateway, so it is not held to the 29 second integration timeout, only to its own Lambda timeout (5 minutes, set in the CDK).
+- **src/failure/**: On-failure destination for the worker. If the worker fails every attempt (a timeout, for example), it tells the client and sends `[DONE]` so the UI does not wait forever.
 - **src/authorizer/**: Custom Lambda authorizer for WebSocket API (JWT validation).
 - **src/local-server/**: Local Express server for development/testing.
 - **LLM Integration**: Uses AWS Bedrock SDK for Claude (or other models).
@@ -161,7 +163,6 @@ The `deploy` job only runs when `DEPLOY_ENABLED` is `true`, so forks and unconfi
   - Add conversation list/history UI.
   - Add debounce to frontend for streaming messages to reduce rerenders.
 - Backend
-  - Decouple long-running LLM calls from WebSocket to avoid timeouts (e.g., use SQS).
   - Websocket throttling and rate limiting. Note that websockets do not natively support rate limiting like REST APIs.
   - Backend could utilise other bedrock features like guardrails, knowledge bases, APIs etc.
 - CI/CD

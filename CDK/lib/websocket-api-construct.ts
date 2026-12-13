@@ -1,5 +1,6 @@
 import {Construct} from 'constructs';
 import * as lambda from 'aws-cdk-lib/aws-lambda';
+import * as destinations from 'aws-cdk-lib/aws-lambda-destinations';
 import * as apigatewayv2 from 'aws-cdk-lib/aws-apigatewayv2';
 import {aws_iam, Stack} from "aws-cdk-lib";
 import * as logs from 'aws-cdk-lib/aws-logs';
@@ -13,6 +14,7 @@ export class WebsocketApiConstruct extends Construct {
 
     public endpoint: string;
     public lambdaHandlerFn: lambda.Function;
+    public askWorkerFn: lambda.Function;
 
     constructor(scope: Construct, id: string, props: WebsocketApiConstructProps) {
         super(scope, id);
@@ -28,6 +30,9 @@ export class WebsocketApiConstruct extends Construct {
         // the client will get a timeout error even if Lambda is set to 30 seconds.
         const WEBSOCKET_LAMBDA_TIMEOUT = cdk.Duration.seconds(29);
 
+        // Timeout for the worker Lambda that streams the reply. Raise it (up to 15 minutes) if replies can run longer.
+        const ASK_WORKER_TIMEOUT = cdk.Duration.minutes(5);
+
         // This was written for Node 22, but use the latest available runtime in your region
         const NODE_RUN_TIME = lambda.Runtime.NODEJS_22_X;
 
@@ -40,13 +45,43 @@ export class WebsocketApiConstruct extends Construct {
             timeout: WEBSOCKET_LAMBDA_TIMEOUT,
         });
 
+        // The worker does the slow part (streaming from Bedrock). It is invoked asynchronously by the
+        // default handler, not by API Gateway, so the 29 second limit does not apply, only this timeout.
+        // Lambda allows up to 15 minutes.
+        this.askWorkerFn = new lambda.Function(this, 'AskWorker', {
+            runtime: NODE_RUN_TIME,
+            handler: 'index.handler',
+            code: lambda.Code.fromAsset('../Backend/dist/worker'),
+            environment: {MODEL_ID},
+            timeout: ASK_WORKER_TIMEOUT,
+        });
+
+        // Runs when the worker fails every attempt, including when it hits its timeout, which the worker cannot
+        // report itself because Lambda has stopped it. Tells the client so the UI does not wait forever for [DONE].
+        const askFailureFn = new lambda.Function(this, 'AskFailureNotifier', {
+            runtime: NODE_RUN_TIME,
+            handler: 'index.handler',
+            code: lambda.Code.fromAsset('../Backend/dist/failure'),
+            timeout: WEBSOCKET_LAMBDA_TIMEOUT,
+        });
+
+        // Asynchronous invokes are retried twice by default. A retry would stream the reply to the client again,
+        // so turn retries off and let the worker report its own errors to the client.
+        // Anything the worker cannot report (a timeout, for example) goes to the on-failure destination.
+        this.askWorkerFn.configureAsyncInvoke({
+            retryAttempts: 0,
+            onFailure: new destinations.LambdaDestination(askFailureFn),
+        });
+
+        // The default handler only routes requests and hands 'ask' to the worker, so it returns well inside 29 seconds
         this.lambdaHandlerFn = new lambda.Function(this, 'WebSocketDefaultHandler', {
             runtime: NODE_RUN_TIME,
             handler: 'index.handler',
             code: lambda.Code.fromAsset('../Backend/dist/lambda'),
-            environment: {MODEL_ID},
+            environment: {WORKER_FUNCTION_NAME: this.askWorkerFn.functionName},
             timeout: WEBSOCKET_LAMBDA_TIMEOUT,
         });
+        this.askWorkerFn.grantInvoke(this.lambdaHandlerFn);
 
         // 2. WebSocket API
         const wsApi = new apigatewayv2.CfnApi(this, 'WsApi', {
@@ -147,15 +182,20 @@ export class WebsocketApiConstruct extends Construct {
             },
         });
 
-        // Grant the default handler Lambda permission to manage WebSocket connections
-        this.lambdaHandlerFn.role?.addToPrincipalPolicy(new aws_iam.PolicyStatement({
-            effect: aws_iam.Effect.ALLOW,
-            actions: ['execute-api:ManageConnections'],
-            resources: [
-                `arn:aws:execute-api:${region}:${account}:${wsApi.ref}/${wsStage.stageName}/POST/@connections/*`
-            ],
-        }));
-        this.lambdaHandlerFn.role?.addToPrincipalPolicy(new aws_iam.PolicyStatement({
+        // Grant the Lambdas that talk to the client permission to manage WebSocket connections:
+        // the worker streams the reply, the default handler reports it if the worker could not be started,
+        // and the failure notifier reports it if the worker failed (a timeout, for example)
+        for (const fn of [this.lambdaHandlerFn, this.askWorkerFn, askFailureFn]) {
+            fn.role?.addToPrincipalPolicy(new aws_iam.PolicyStatement({
+                effect: aws_iam.Effect.ALLOW,
+                actions: ['execute-api:ManageConnections'],
+                resources: [
+                    `arn:aws:execute-api:${region}:${account}:${wsApi.ref}/${wsStage.stageName}/POST/@connections/*`
+                ],
+            }));
+        }
+        // Only the worker calls Bedrock
+        this.askWorkerFn.role?.addToPrincipalPolicy(new aws_iam.PolicyStatement({
             effect: aws_iam.Effect.ALLOW,
             actions: [
                 "bedrock:InvokeModelWithResponseStream",
