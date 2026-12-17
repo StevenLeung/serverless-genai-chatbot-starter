@@ -232,7 +232,7 @@ jobs:
       # <stack name>-github-deploy, and can only be assumed by this repository's master branch
       # (see ci-role/README.md). The ARN is built here so the account ID stays a masked secret.
       - name: Configure AWS credentials (OIDC)
-        uses: aws-actions/configure-aws-credentials@e1253824e5c10ff9df46874f81ed3ec929e19cfd # v6.3.0
+        uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e # v6.3.2
         with:
           role-to-assume: arn:aws:iam::${{ secrets.AWS_ACCOUNT_ID }}:role/${{ env.STACK_NAME }}-github-deploy
           aws-region: ${{ env.REGION }}
