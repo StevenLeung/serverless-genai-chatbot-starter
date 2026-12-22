@@ -13,6 +13,12 @@ This repository contains a full-stack Generative AI Chatbot solution using AWS C
 
 ---
 
+## Learn How It Works
+
+New to the stack? The [training guide](docs/README.md) follows one question from the browser, through API Gateway, Lambda and DynamoDB to Amazon Bedrock, and back as a streamed answer. It includes pseudo code, diagrams, known gotchas and hands-on exercises. Start with [The life of a question](docs/02-request-lifecycle.md).
+
+---
+
 ## Quick Start
 
 ### Prerequisites
